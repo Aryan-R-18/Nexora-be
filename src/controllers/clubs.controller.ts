@@ -9,15 +9,11 @@ const createClubSchema = z.object({
   description: z.string().optional(),
 });
 
-const updateClubSchema = createClubSchema.partial();
-
 export async function getMyClubs(req: FastifyRequest, reply: FastifyReply) {
   const memberships = await prisma.clubMember.findMany({
     where: { userId: req.user!.userId },
     include: {
-      club: {
-        include: { _count: { select: { members: true, meetings: true, tasks: true } } },
-      },
+      club: { include: { _count: { select: { members: true, meetings: true, tasks: true } } } },
     },
   });
   return reply.send(memberships.map((m) => ({ ...m.club, role: m.role })));
@@ -35,12 +31,10 @@ export async function createClub(req: FastifyRequest, reply: FastifyReply) {
   return reply.status(201).send(club);
 }
 
-export async function getClub(
-  req: FastifyRequest<{ Params: { clubId: string } }>,
-  reply: FastifyReply
-) {
+export async function getClub(req: FastifyRequest, reply: FastifyReply) {
+  const { clubId } = req.params as { clubId: string };
   const club = await prisma.club.findUnique({
-    where: { id: req.params.clubId },
+    where: { id: clubId },
     include: {
       members: {
         include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
@@ -53,71 +47,52 @@ export async function getClub(
   return reply.send(club);
 }
 
-export async function updateClub(
-  req: FastifyRequest<{ Params: { clubId: string } }>,
-  reply: FastifyReply
-) {
-  const body = updateClubSchema.parse(req.body);
-  const club = await prisma.club.update({ where: { id: req.params.clubId }, data: body });
-  await logActivity(req.params.clubId, req.user!.userId, 'updated_club', 'Club', club.id);
+export async function updateClub(req: FastifyRequest, reply: FastifyReply) {
+  const { clubId } = req.params as { clubId: string };
+  const body = createClubSchema.partial().parse(req.body);
+  const club = await prisma.club.update({ where: { id: clubId }, data: body });
+  await logActivity(clubId, req.user!.userId, 'updated_club', 'Club', club.id);
   return reply.send(club);
 }
 
-export async function deleteClub(
-  req: FastifyRequest<{ Params: { clubId: string } }>,
-  reply: FastifyReply
-) {
-  await prisma.club.delete({ where: { id: req.params.clubId } });
+export async function deleteClub(req: FastifyRequest, reply: FastifyReply) {
+  const { clubId } = req.params as { clubId: string };
+  await prisma.club.delete({ where: { id: clubId } });
   return reply.status(204).send();
 }
 
-export async function inviteMember(
-  req: FastifyRequest<{ Params: { clubId: string } }>,
-  reply: FastifyReply
-) {
+export async function inviteMember(req: FastifyRequest, reply: FastifyReply) {
+  const { clubId } = req.params as { clubId: string };
   const { email, role } = req.body as { email: string; role?: ClubRole };
   const user = await prisma.user.findUnique({ where: { email } });
   if (!user) return reply.status(404).send({ error: 'User not found' });
 
   const existing = await prisma.clubMember.findUnique({
-    where: { userId_clubId: { userId: user.id, clubId: req.params.clubId } },
+    where: { userId_clubId: { userId: user.id, clubId } },
   });
   if (existing) return reply.status(409).send({ error: 'User is already a member' });
 
   const member = await prisma.clubMember.create({
-    data: { clubId: req.params.clubId, userId: user.id, role: role ?? ClubRole.MEMBER },
+    data: { clubId, userId: user.id, role: role ?? ClubRole.MEMBER },
     include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
   });
-  await logActivity(
-    req.params.clubId,
-    req.user!.userId,
-    'invited_member',
-    'ClubMember',
-    member.id,
-    { name: user.name }
-  );
+  await logActivity(clubId, req.user!.userId, 'invited_member', 'ClubMember', member.id, { name: user.name });
   return reply.status(201).send(member);
 }
 
-export async function updateMemberRole(
-  req: FastifyRequest<{ Params: { clubId: string; userId: string } }>,
-  reply: FastifyReply
-) {
+export async function updateMemberRole(req: FastifyRequest, reply: FastifyReply) {
+  const { clubId, userId } = req.params as { clubId: string; userId: string };
   const { role } = req.body as { role: ClubRole };
   const member = await prisma.clubMember.update({
-    where: { userId_clubId: { userId: req.params.userId, clubId: req.params.clubId } },
+    where: { userId_clubId: { userId, clubId } },
     data: { role },
     include: { user: { select: { id: true, name: true } } },
   });
   return reply.send(member);
 }
 
-export async function removeMember(
-  req: FastifyRequest<{ Params: { clubId: string; userId: string } }>,
-  reply: FastifyReply
-) {
-  await prisma.clubMember.delete({
-    where: { userId_clubId: { userId: req.params.userId, clubId: req.params.clubId } },
-  });
+export async function removeMember(req: FastifyRequest, reply: FastifyReply) {
+  const { clubId, userId } = req.params as { clubId: string; userId: string };
+  await prisma.clubMember.delete({ where: { userId_clubId: { userId, clubId } } });
   return reply.status(204).send();
 }

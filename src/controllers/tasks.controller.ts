@@ -16,13 +16,12 @@ const taskSchema = z.object({
 
 const commentSchema = z.object({ content: z.string().min(1) });
 
-type Params = { clubId: string; taskId: string };
-
-export async function getTasks(req: FastifyRequest<{ Params: Params; Querystring: { status?: string; assigneeId?: string; priority?: string } }>, reply: FastifyReply) {
-  const { status, assigneeId, priority } = req.query;
+export async function getTasks(req: FastifyRequest, reply: FastifyReply) {
+  const { clubId } = req.params as { clubId: string };
+  const { status, assigneeId, priority } = req.query as Record<string, string | undefined>;
   const tasks = await prisma.task.findMany({
     where: {
-      clubId: req.params.clubId,
+      clubId,
       ...(status ? { status: status as any } : {}),
       ...(assigneeId ? { assigneeId } : {}),
       ...(priority ? { priority: priority as any } : {}),
@@ -37,12 +36,13 @@ export async function getTasks(req: FastifyRequest<{ Params: Params; Querystring
   return reply.send(tasks);
 }
 
-export async function createTask(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply) {
+export async function createTask(req: FastifyRequest, reply: FastifyReply) {
+  const { clubId } = req.params as { clubId: string };
   const body = taskSchema.parse(req.body);
   const task = await prisma.task.create({
     data: {
       ...body,
-      clubId: req.params.clubId,
+      clubId,
       createdById: req.user!.userId,
       dueDate: body.dueDate ? new Date(body.dueDate) : undefined,
     },
@@ -51,19 +51,17 @@ export async function createTask(req: FastifyRequest<{ Params: Params }>, reply:
       createdBy: { select: { id: true, name: true } },
     },
   });
-
-  await logActivity(req.params.clubId, req.user!.userId, 'created_task', 'Task', task.id, { title: task.title });
-
+  await logActivity(clubId, req.user!.userId, 'created_task', 'Task', task.id, { title: task.title });
   if (task.assigneeId && task.assigneeId !== req.user!.userId) {
-    await createNotification(task.assigneeId, 'TASK_ASSIGNED', 'New task assigned', `You've been assigned: ${task.title}`, `/tasks/${req.params.clubId}`);
+    await createNotification(task.assigneeId, 'TASK_ASSIGNED', 'New task assigned', `You've been assigned: ${task.title}`, `/tasks/${clubId}`);
   }
-
   return reply.status(201).send(task);
 }
 
-export async function getTask(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply) {
+export async function getTask(req: FastifyRequest, reply: FastifyReply) {
+  const { taskId } = req.params as { taskId: string };
   const task = await prisma.task.findUnique({
-    where: { id: req.params.taskId },
+    where: { id: taskId },
     include: {
       assignee: { select: { id: true, name: true, avatarUrl: true } },
       createdBy: { select: { id: true, name: true } },
@@ -81,15 +79,14 @@ export async function getTask(req: FastifyRequest<{ Params: Params }>, reply: Fa
   return reply.send(task);
 }
 
-export async function updateTask(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply) {
+export async function updateTask(req: FastifyRequest, reply: FastifyReply) {
+  const { clubId, taskId } = req.params as { clubId: string; taskId: string };
   const body = taskSchema.partial().parse(req.body);
-
-  // Fetch current for history tracking
-  const current = await prisma.task.findUnique({ where: { id: req.params.taskId } });
+  const current = await prisma.task.findUnique({ where: { id: taskId } });
   if (!current) return reply.status(404).send({ error: 'Task not found' });
 
   const task = await prisma.task.update({
-    where: { id: req.params.taskId },
+    where: { id: taskId },
     data: { ...body, dueDate: body.dueDate ? new Date(body.dueDate) : body.dueDate === null ? null : undefined },
     include: {
       assignee: { select: { id: true, name: true, avatarUrl: true } },
@@ -97,70 +94,57 @@ export async function updateTask(req: FastifyRequest<{ Params: Params }>, reply:
     },
   });
 
-  // Track history for key fields
   const trackedFields = ['status', 'priority', 'assigneeId'] as const;
   for (const field of trackedFields) {
     if (body[field] !== undefined && body[field] !== (current as any)[field]) {
       await prisma.taskHistory.create({
-        data: {
-          taskId: task.id,
-          userId: req.user!.userId,
-          field,
-          oldValue: String((current as any)[field] ?? ''),
-          newValue: String(body[field] ?? ''),
-        },
+        data: { taskId, userId: req.user!.userId, field, oldValue: String((current as any)[field] ?? ''), newValue: String(body[field] ?? '') },
       });
     }
   }
 
-  await logActivity(req.params.clubId, req.user!.userId, 'updated_task', 'Task', task.id, { title: task.title });
-
-  // Notify new assignee
+  await logActivity(clubId, req.user!.userId, 'updated_task', 'Task', task.id, { title: task.title });
   if (body.assigneeId && body.assigneeId !== current.assigneeId && body.assigneeId !== req.user!.userId) {
-    await createNotification(body.assigneeId, 'TASK_ASSIGNED', 'Task assigned to you', `You've been assigned: ${task.title}`, `/tasks/${req.params.clubId}`);
+    await createNotification(body.assigneeId, 'TASK_ASSIGNED', 'Task assigned to you', `You've been assigned: ${task.title}`, `/tasks/${clubId}`);
   }
-
   return reply.send(task);
 }
 
-export async function deleteTask(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply) {
-  await prisma.task.delete({ where: { id: req.params.taskId } });
+export async function deleteTask(req: FastifyRequest, reply: FastifyReply) {
+  const { taskId } = req.params as { taskId: string };
+  await prisma.task.delete({ where: { id: taskId } });
   return reply.status(204).send();
 }
 
-// Comments
-export async function getComments(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply) {
+export async function getComments(req: FastifyRequest, reply: FastifyReply) {
+  const { taskId } = req.params as { taskId: string };
   const comments = await prisma.taskComment.findMany({
-    where: { taskId: req.params.taskId },
+    where: { taskId },
     include: { author: { select: { id: true, name: true, avatarUrl: true } } },
     orderBy: { createdAt: 'asc' },
   });
   return reply.send(comments);
 }
 
-export async function addComment(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply) {
+export async function addComment(req: FastifyRequest, reply: FastifyReply) {
+  const { clubId, taskId } = req.params as { clubId: string; taskId: string };
   const { content } = commentSchema.parse(req.body);
   const comment = await prisma.taskComment.create({
-    data: { taskId: req.params.taskId, authorId: req.user!.userId, content },
+    data: { taskId, authorId: req.user!.userId, content },
     include: { author: { select: { id: true, name: true, avatarUrl: true } } },
   });
-
-  // Notify task assignee
-  const task = await prisma.task.findUnique({ where: { id: req.params.taskId } });
+  const task = await prisma.task.findUnique({ where: { id: taskId } });
   if (task?.assigneeId && task.assigneeId !== req.user!.userId) {
-    await createNotification(task.assigneeId, 'TASK_COMMENT', 'New comment on your task', `${comment.author.name} commented on: ${task.title}`, `/tasks/${req.params.clubId}`);
+    await createNotification(task.assigneeId, 'TASK_COMMENT', 'New comment on your task', `${comment.author.name} commented on: ${task.title}`, `/tasks/${clubId}`);
   }
-
   return reply.status(201).send(comment);
 }
 
-export async function deleteComment(
-  req: FastifyRequest<{ Params: Params & { commentId: string } }>,
-  reply: FastifyReply
-) {
-  const comment = await prisma.taskComment.findUnique({ where: { id: req.params.commentId } });
+export async function deleteComment(req: FastifyRequest, reply: FastifyReply) {
+  const { commentId } = req.params as { commentId: string };
+  const comment = await prisma.taskComment.findUnique({ where: { id: commentId } });
   if (!comment) return reply.status(404).send({ error: 'Comment not found' });
   if (comment.authorId !== req.user!.userId) return reply.status(403).send({ error: 'Forbidden' });
-  await prisma.taskComment.delete({ where: { id: req.params.commentId } });
+  await prisma.taskComment.delete({ where: { id: commentId } });
   return reply.status(204).send();
 }

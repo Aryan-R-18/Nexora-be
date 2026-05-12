@@ -15,16 +15,12 @@ const tagSchema = z.object({
   color: z.string().optional(),
 });
 
-type Params = { clubId: string; noteId: string };
-
-export async function getNotes(
-  req: FastifyRequest<{ Params: Params; Querystring: { search?: string; tagId?: string } }>,
-  reply: FastifyReply
-) {
-  const { search, tagId } = req.query;
+export async function getNotes(req: FastifyRequest, reply: FastifyReply) {
+  const { clubId } = req.params as { clubId: string };
+  const { search, tagId } = req.query as Record<string, string | undefined>;
   const notes = await prisma.note.findMany({
     where: {
-      clubId: req.params.clubId,
+      clubId,
       ...(search ? { OR: [{ title: { contains: search, mode: 'insensitive' } }, { content: { contains: search, mode: 'insensitive' } }] } : {}),
       ...(tagId ? { tags: { some: { tagId } } } : {}),
     },
@@ -37,12 +33,13 @@ export async function getNotes(
   return reply.send(notes);
 }
 
-export async function createNote(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply) {
+export async function createNote(req: FastifyRequest, reply: FastifyReply) {
+  const { clubId } = req.params as { clubId: string };
   const { tagIds, ...body } = noteSchema.parse(req.body);
   const note = await prisma.note.create({
     data: {
       ...body,
-      clubId: req.params.clubId,
+      clubId,
       authorId: req.user!.userId,
       ...(tagIds?.length ? { tags: { create: tagIds.map((tagId) => ({ tagId })) } } : {}),
     },
@@ -51,13 +48,14 @@ export async function createNote(req: FastifyRequest<{ Params: Params }>, reply:
       tags: { include: { tag: true } },
     },
   });
-  await logActivity(req.params.clubId, req.user!.userId, 'created_note', 'Note', note.id, { title: note.title });
+  await logActivity(clubId, req.user!.userId, 'created_note', 'Note', note.id, { title: note.title });
   return reply.status(201).send(note);
 }
 
-export async function getNote(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply) {
+export async function getNote(req: FastifyRequest, reply: FastifyReply) {
+  const { noteId } = req.params as { noteId: string };
   const note = await prisma.note.findUnique({
-    where: { id: req.params.noteId },
+    where: { id: noteId },
     include: {
       author: { select: { id: true, name: true, avatarUrl: true } },
       tags: { include: { tag: true } },
@@ -67,21 +65,14 @@ export async function getNote(req: FastifyRequest<{ Params: Params }>, reply: Fa
   return reply.send(note);
 }
 
-export async function updateNote(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply) {
+export async function updateNote(req: FastifyRequest, reply: FastifyReply) {
+  const { noteId } = req.params as { noteId: string };
   const { tagIds, ...body } = noteSchema.partial().parse(req.body);
-
   const note = await prisma.note.update({
-    where: { id: req.params.noteId },
+    where: { id: noteId },
     data: {
       ...body,
-      ...(tagIds !== undefined
-        ? {
-            tags: {
-              deleteMany: {},
-              create: tagIds.map((tagId) => ({ tagId })),
-            },
-          }
-        : {}),
+      ...(tagIds !== undefined ? { tags: { deleteMany: {}, create: tagIds.map((tagId) => ({ tagId })) } } : {}),
     },
     include: {
       author: { select: { id: true, name: true, avatarUrl: true } },
@@ -91,12 +82,12 @@ export async function updateNote(req: FastifyRequest<{ Params: Params }>, reply:
   return reply.send(note);
 }
 
-export async function deleteNote(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply) {
-  await prisma.note.delete({ where: { id: req.params.noteId } });
+export async function deleteNote(req: FastifyRequest, reply: FastifyReply) {
+  const { noteId } = req.params as { noteId: string };
+  await prisma.note.delete({ where: { id: noteId } });
   return reply.status(204).send();
 }
 
-// Tags
 export async function getTags(req: FastifyRequest, reply: FastifyReply) {
   const tags = await prisma.tag.findMany({ orderBy: { name: 'asc' } });
   return reply.send(tags);

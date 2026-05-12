@@ -17,29 +17,30 @@ const momSchema = z.object({
   actionItems: z.string().optional(),
 });
 
-type Params = { clubId: string; meetingId: string };
-
-export async function getMeetings(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply) {
+export async function getMeetings(req: FastifyRequest, reply: FastifyReply) {
+  const { clubId } = req.params as { clubId: string };
   const meetings = await prisma.meeting.findMany({
-    where: { clubId: req.params.clubId },
+    where: { clubId },
     include: { _count: { select: { notes: true, tasks: true } } },
     orderBy: { scheduledAt: 'asc' },
   });
   return reply.send(meetings);
 }
 
-export async function createMeeting(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply) {
+export async function createMeeting(req: FastifyRequest, reply: FastifyReply) {
+  const { clubId } = req.params as { clubId: string };
   const body = meetingSchema.parse(req.body);
   const meeting = await prisma.meeting.create({
-    data: { ...body, clubId: req.params.clubId, scheduledAt: new Date(body.scheduledAt) },
+    data: { ...body, clubId, scheduledAt: new Date(body.scheduledAt) },
   });
-  await logActivity(req.params.clubId, req.user!.userId, 'created_meeting', 'Meeting', meeting.id, { title: meeting.title });
+  await logActivity(clubId, req.user!.userId, 'created_meeting', 'Meeting', meeting.id, { title: meeting.title });
   return reply.status(201).send(meeting);
 }
 
-export async function getMeeting(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply) {
+export async function getMeeting(req: FastifyRequest, reply: FastifyReply) {
+  const { meetingId } = req.params as { meetingId: string };
   const meeting = await prisma.meeting.findUnique({
-    where: { id: req.params.meetingId },
+    where: { id: meetingId },
     include: {
       notes: { include: { author: { select: { id: true, name: true, avatarUrl: true } } } },
       tasks: {
@@ -54,39 +55,39 @@ export async function getMeeting(req: FastifyRequest<{ Params: Params }>, reply:
   return reply.send(meeting);
 }
 
-export async function updateMeeting(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply) {
+export async function updateMeeting(req: FastifyRequest, reply: FastifyReply) {
+  const { clubId, meetingId } = req.params as { clubId: string; meetingId: string };
   const body = meetingSchema.partial().parse(req.body);
   const meeting = await prisma.meeting.update({
-    where: { id: req.params.meetingId },
+    where: { id: meetingId },
     data: { ...body, ...(body.scheduledAt ? { scheduledAt: new Date(body.scheduledAt) } : {}) },
   });
-  await logActivity(req.params.clubId, req.user!.userId, 'updated_meeting', 'Meeting', meeting.id, { title: meeting.title });
+  await logActivity(clubId, req.user!.userId, 'updated_meeting', 'Meeting', meeting.id, { title: meeting.title });
   return reply.send(meeting);
 }
 
-export async function deleteMeeting(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply) {
-  await prisma.meeting.delete({ where: { id: req.params.meetingId } });
+export async function deleteMeeting(req: FastifyRequest, reply: FastifyReply) {
+  const { meetingId } = req.params as { meetingId: string };
+  await prisma.meeting.delete({ where: { id: meetingId } });
   return reply.status(204).send();
 }
 
-// MoM (Minutes of Meeting)
-export async function createMoM(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply) {
+export async function createMoM(req: FastifyRequest, reply: FastifyReply) {
+  const { clubId, meetingId } = req.params as { clubId: string; meetingId: string };
   const body = momSchema.parse(req.body);
   const mom = await prisma.meetingNote.create({
-    data: { ...body, meetingId: req.params.meetingId, authorId: req.user!.userId },
+    data: { ...body, meetingId, authorId: req.user!.userId },
     include: { author: { select: { id: true, name: true, avatarUrl: true } } },
   });
-  await logActivity(req.params.clubId, req.user!.userId, 'created_mom', 'MeetingNote', mom.id);
+  await logActivity(clubId, req.user!.userId, 'created_mom', 'MeetingNote', mom.id);
   return reply.status(201).send(mom);
 }
 
-export async function updateMoM(
-  req: FastifyRequest<{ Params: Params & { momId: string } }>,
-  reply: FastifyReply
-) {
+export async function updateMoM(req: FastifyRequest, reply: FastifyReply) {
+  const { momId } = req.params as { momId: string };
   const body = momSchema.partial().parse(req.body);
   const mom = await prisma.meetingNote.update({
-    where: { id: req.params.momId },
+    where: { id: momId },
     data: body,
     include: { author: { select: { id: true, name: true, avatarUrl: true } } },
   });

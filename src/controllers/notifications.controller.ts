@@ -10,14 +10,9 @@ export async function getNotifications(req: FastifyRequest, reply: FastifyReply)
   return reply.send(notifications);
 }
 
-export async function markRead(
-  req: FastifyRequest<{ Params: { notificationId: string } }>,
-  reply: FastifyReply
-) {
-  await prisma.notification.update({
-    where: { id: req.params.notificationId },
-    data: { read: true },
-  });
+export async function markRead(req: FastifyRequest, reply: FastifyReply) {
+  const { notificationId } = req.params as { notificationId: string };
+  await prisma.notification.update({ where: { id: notificationId }, data: { read: true } });
   return reply.send({ success: true });
 }
 
