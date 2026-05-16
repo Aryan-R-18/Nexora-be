@@ -11,21 +11,12 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   const app = Fastify({ logger: false });
 
+  // Allow all origins
   await app.register(cors, {
-    origin: (origin, cb) => {
-      const allowed = [
-        env.CORS_ORIGIN,
-        'http://localhost:3000',
-        'http://localhost:3001',
-      ].filter(Boolean);
-      if (!origin || allowed.some((o) => origin.startsWith(o))) {
-        cb(null, true);
-      } else {
-        cb(new Error('Not allowed by CORS'), false);
-      }
-    },
+    origin: true,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
   });
 
   await app.register(helmet, { contentSecurityPolicy: false });
