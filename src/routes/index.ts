@@ -12,6 +12,7 @@ import * as notes from '../controllers/notes.controller';
 import * as dashboard from '../controllers/dashboard.controller';
 import * as notifications from '../controllers/notifications.controller';
 import * as activity from '../controllers/activity.controller';
+import * as joinRequests from '../controllers/joinRequests.controller';
 
 export async function registerRoutes(app: FastifyInstance) {
   // ── Auth ──────────────────────────────────────────────────────────────────
@@ -20,6 +21,15 @@ export async function registerRoutes(app: FastifyInstance) {
   app.post('/api/auth/refresh', auth.refresh);
   app.post('/api/auth/logout', auth.logout);
   app.get('/api/auth/me', { preHandler: [authenticate] }, auth.getMe);
+
+  // ── Public club discovery & join requests ─────────────────────────────────
+  app.get('/api/public/clubs', joinRequests.getPublicClubs);
+  app.post('/api/public/clubs/:clubId/join', joinRequests.submitJoinRequest);
+
+  // ── Join request management (owner/admin) ─────────────────────────────────
+  app.get('/api/clubs/:clubId/join-requests', { preHandler: [authenticate, requireClubRole(ClubRole.ADMIN)] }, joinRequests.getJoinRequests);
+  app.post('/api/clubs/:clubId/join-requests/:requestId/approve', { preHandler: [authenticate, requireClubRole(ClubRole.ADMIN)] }, joinRequests.approveJoinRequest);
+  app.post('/api/clubs/:clubId/join-requests/:requestId/reject', { preHandler: [authenticate, requireClubRole(ClubRole.ADMIN)] }, joinRequests.rejectJoinRequest);
 
   // ── Clubs ─────────────────────────────────────────────────────────────────
   app.get('/api/clubs', { preHandler: [authenticate] }, clubs.getMyClubs);

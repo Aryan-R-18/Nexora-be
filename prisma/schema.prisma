@@ -19,17 +19,17 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  memberships    ClubMember[]
-  assignedTasks  Task[]         @relation("AssignedTasks")
-  createdTasks   Task[]         @relation("CreatedTasks")
-  taskComments   TaskComment[]
-  taskHistory    TaskHistory[]
-  notes          Note[]
-  dailyUpdates   DailyUpdate[]
-  notifications  Notification[]
-  activityLogs   ActivityLog[]
-  refreshTokens  RefreshToken[]
-  meetingNotes   MeetingNote[]
+  memberships   ClubMember[]
+  assignedTasks Task[]         @relation("AssignedTasks")
+  createdTasks  Task[]         @relation("CreatedTasks")
+  taskComments  TaskComment[]
+  taskHistory   TaskHistory[]
+  notes         Note[]
+  dailyUpdates  DailyUpdate[]
+  notifications Notification[]
+  activityLogs  ActivityLog[]
+  refreshTokens RefreshToken[]
+  meetingNotes  MeetingNote[]
 }
 
 // ─── Clubs ────────────────────────────────────────────────────────────────────
@@ -39,6 +39,7 @@ model Club {
   name        String
   description String?
   logoUrl     String?
+  isPublic    Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -64,17 +65,20 @@ model ClubMember {
   @@unique([userId, clubId])
 }
 
+// ─── Join Requests ────────────────────────────────────────────────────────────
+
 model JoinRequest {
-  id           String             @id @default(uuid())
+  id           String            @id @default(uuid())
   clubId       String
   name         String
   email        String
   passwordHash String
-  status       JoinRequestStatus  @default(PENDING)
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
+  message      String?
+  status       JoinRequestStatus @default(PENDING)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
 
-  club         Club               @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  club Club @relation(fields: [clubId], references: [id], onDelete: Cascade)
 
   @@unique([email, clubId])
 }
@@ -101,9 +105,9 @@ model MeetingNote {
   id               String   @id @default(uuid())
   meetingId        String
   authorId         String
-  discussionPoints String   // Markdown
-  decisions        String   // Markdown
-  actionItems      String?  // Markdown
+  discussionPoints String
+  decisions        String
+  actionItems      String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -151,7 +155,7 @@ model TaskHistory {
   id        String   @id @default(uuid())
   taskId    String
   userId    String
-  field     String   // e.g. "status", "assignee", "priority"
+  field     String
   oldValue  String?
   newValue  String?
   createdAt DateTime @default(now())
@@ -163,14 +167,14 @@ model TaskHistory {
 // ─── Daily Updates ────────────────────────────────────────────────────────────
 
 model DailyUpdate {
-  id          String   @id @default(uuid())
-  clubId      String
-  authorId    String
-  content     String   // Markdown
-  completedTasks String[] // task titles or IDs
-  date        DateTime @default(now())
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id             String   @id @default(uuid())
+  clubId         String
+  authorId       String
+  content        String
+  completedTasks String[]
+  date           DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   club   Club @relation(fields: [clubId], references: [id], onDelete: Cascade)
   author User @relation(fields: [authorId], references: [id])
@@ -183,7 +187,7 @@ model Note {
   clubId    String
   authorId  String
   title     String
-  content   String   // Markdown
+  content   String
   isPinned  Boolean  @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -194,9 +198,9 @@ model Note {
 }
 
 model Tag {
-  id    String    @id @default(uuid())
+  id    String  @id @default(uuid())
   name  String
-  color String    @default("#6366f1")
+  color String  @default("#6366f1")
 
   notes NoteTag[]
 }
@@ -232,8 +236,8 @@ model ActivityLog {
   id        String   @id @default(uuid())
   clubId    String
   userId    String
-  action    String   // e.g. "created_task", "updated_meeting"
-  entity    String   // e.g. "Task", "Meeting"
+  action    String
+  entity    String
   entityId  String
   meta      Json?
   createdAt DateTime @default(now())
@@ -263,6 +267,12 @@ enum ClubRole {
   MEMBER
 }
 
+enum JoinRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum MeetingStatus {
   SCHEDULED
   IN_PROGRESS
@@ -289,10 +299,4 @@ enum NotificationType {
   MEETING_REMINDER
   MENTION
   GENERAL
-}
-
-enum JoinRequestStatus {
-  PENDING
-  APPROVED
-  REJECTED
 }

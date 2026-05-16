@@ -3,11 +3,14 @@ import { prisma } from '../config/prisma';
 import { hashPassword, comparePassword } from '../utils/password';
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../utils/jwt';
 import { z } from 'zod';
+import { ClubRole } from '@prisma/client';
 
 const registerSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
   name: z.string().min(1),
+  clubName: z.string().min(1),
+  clubDescription: z.string().optional(),
 });
 
 const loginSchema = z.object({
@@ -20,14 +23,32 @@ export async function register(req: FastifyRequest, reply: FastifyReply) {
   if (!parsed.success) {
     return reply.status(400).send({ error: 'Validation error', details: parsed.error.flatten().fieldErrors });
   }
-  const { email, password, name } = parsed.data;
+  const { email, password, name, clubName, clubDescription } = parsed.data;
 
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) return reply.status(409).send({ error: 'Email already in use' });
 
   const passwordHash = await hashPassword(password);
+
+  // Create user + club + membership atomically
   const user = await prisma.user.create({
-    data: { email, passwordHash, name },
+    data: {
+      email,
+      passwordHash,
+      name,
+      memberships: {
+        create: {
+          role: ClubRole.OWNER,
+          club: {
+            create: {
+              name: clubName,
+              description: clubDescription,
+              isPublic: true,
+            },
+          },
+        },
+      },
+    },
     select: { id: true, email: true, name: true, avatarUrl: true, createdAt: true },
   });
 
@@ -53,6 +74,12 @@ export async function login(req: FastifyRequest, reply: FastifyReply) {
 
   const valid = await comparePassword(password, user.passwordHash);
   if (!valid) return reply.status(401).send({ error: 'Invalid credentials' });
+
+  // Check they have at least one club membership (approved members do, pending don't)
+  const membershipCount = await prisma.clubMember.count({ where: { userId: user.id } });
+  if (membershipCount === 0) {
+    return reply.status(403).send({ error: 'Your join request is still pending approval' });
+  }
 
   const accessToken = signAccessToken({ userId: user.id, email: user.email });
   const refreshToken = signRefreshToken({ userId: user.id, email: user.email });
